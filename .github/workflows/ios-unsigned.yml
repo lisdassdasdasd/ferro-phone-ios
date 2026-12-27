@@ -1,0 +1,111 @@
+name: ios-unsigned
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build arm64 binary (swiftc, 不签名)
+        run: |
+          set -uo pipefail
+          mkdir -p reports
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          APP=build/Payload/FerroPhone.app
+          rm -rf build
+          mkdir -p "$APP"
+          {
+            echo "SDK=$SDK"
+            xcrun --sdk iphoneos swiftc \
+              -sdk "$SDK" \
+              -target arm64-apple-ios16.0 \
+              -parse-as-library -O -wmo \
+              -module-name FerroPhone \
+              App/*.swift \
+              -o "$APP/FerroPhone"
+          } > reports/last-build.log 2>&1
+          rc=$?
+          cat reports/last-build.log
+          if [ $rc -ne 0 ]; then
+            echo "=== BUILD_FAILED rc=$rc ===" >> reports/last-build.log
+            git config user.name "ferro-bot"
+            git config user.email "bot@users.noreply.github.com"
+            git add -A reports
+            git commit -m "chore: build failed log [skip ci]" || true
+            git push || true
+            exit $rc
+          fi
+          cp Resources/Info.plist "$APP/Info.plist"
+          file "$APP/FerroPhone"
+
+      - name: Package unsigned ipa
+        run: |
+          set -euo pipefail
+          cd build
+          zip -qry ferro-unsigned.ipa Payload
+          ls -lh ferro-unsigned.ipa
+          shasum -a 256 ferro-unsigned.ipa | tee ../reports/sha.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ferro-phone-ipa
+          path: build/ferro-unsigned.ipa
+          if-no-files-found: warn
+
+      - name: Direct download link
+        run: |
+          set -uo pipefail
+          IPA=build/ferro-unsigned.ipa
+          UA="Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36"
+          {
+            echo "--- temp.sh ---"
+            curl -s -A "$UA" -m 900 -F "file=@$IPA" https://temp.sh/upload || true
+            echo
+            echo "--- bashupload ---"
+            curl -s -A "$UA" -m 900 -T "$IPA" https://bashupload.com/ || true
+            echo
+          } > reports/link.txt 2>&1
+          cat reports/link.txt
+
+      - name: Publish to Release ios-unsigned
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-unsigned
+          name: Ferro 控制台 · 未签名 ipa
+          body: |
+            由 GitHub Actions 的 macOS 机器交叉编译，未签名。
+            安装：下载 .ipa → 拖进 Sideloadly → 填 Apple ID 自签 → 装到 iPhone。
+          files: build/ferro-unsigned.ipa
+          make_latest: true
+
+      - name: Report
+        if: always()
+        run: |
+          set -uo pipefail
+          mkdir -p reports
+          {
+            echo "# Ferro 控制台 iOS 构建报告"
+            echo
+            echo "- 时间：$(date -u +%FT%TZ)"
+            echo "- 结论：${{ job.status }}"
+            echo "- run：$GITHUB_RUN_ID"
+            echo "- sha：$GITHUB_SHA"
+            echo
+            echo '```'
+            cat reports/link.txt 2>/dev/null || echo '(没有直链)'
+            echo '```'
+          } > reports/ios-build.md
+          git config user.name "ferro-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add -A reports
+          git commit -m "chore: ci report [${{ job.status }}] [skip ci]" || true
+          git push || true
