@@ -9,8 +9,8 @@ permissions:
   contents: write
 
 jobs:
-  mac:
-    runs-on: macos-14
+  mac13:
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v4
       - name: Mac probe
@@ -18,14 +18,13 @@ jobs:
           set -uo pipefail
           mkdir -p reports
           {
-            echo "mac_ok run=$GITHUB_RUN_ID at=$(date -u +%FT%TZ)"
-            uname -a || true
+            echo "mac13_ok run=$GITHUB_RUN_ID at=$(date -u +%FT%TZ)"
             sw_vers || true
             xcodebuild -version || true
             xcrun --sdk iphoneos --show-sdk-version || true
-          } > reports/macping.txt 2>&1
+          } > reports/macping13.txt 2>&1
           git config user.name macprobe
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add reports/macping.txt
-          git commit -m "chore: macping [skip ci]" || true
+          git add reports/macping13.txt
+          git commit -m "chore: macping13 [skip ci]" || true
           git push || true
